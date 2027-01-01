@@ -111,11 +111,12 @@ label{display:block;margin:14px 0 4px;font-weight:500}
   <header><button class="ic" data-go="list" aria-label="返回"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>使用說明</h2><span class="ic"></span></header>
   <main class="txt"><h3>怎麼看</h3><ul><li>點左上角選單選地點，再從下方表格選日期，「朝」是日出，「晚」是日落。</li><li>大數字是火燒雲機率：70% 以上值得早點就位，45% 到 69% 可以碰碰運氣。紅色格子代表 45% 以上。</li><li>右邊是建議守候的時段和面向。太陽下山後常常才最紅，別太早離開。</li><li>點星星收藏，地點會排到清單最上方。</li><li>「用我的位置」可以看你所在地的預報；「新增地點」可以輸入名稱或座標。</li></ul>
   <h3>裝到主畫面</h3><p>iPhone 用 Safari 開啟，按「分享」，選「加入主畫面」。Android 用 Chrome 開啟，從右上角選單選「加到主畫面」。請先安裝再加收藏，因為 iPhone 上 Safari 和主畫面版的資料各存各的。</p>
-  <h3>怎麼算的</h3><p>火燒雲是太陽貼近地平線時，紅光從下方照亮中高層的雲。丹霄看三件事：</p>
-  <ul><li><strong>雲幕：</strong>頭頂要有中高雲可以上色。太少只有漸層，太滿會變暗。</li><li><strong>光路：</strong>陽光來自遠方，所以也檢查太陽方向 120 和 280 公里外的雲。那裡被擋住，這裡就燒不起來。</li><li><strong>低雲：</strong>低雲太厚會遮住整片天空。</li></ul>
-  <p>下雨和能見度差會再扣分。</p><p>機率是推估值，還沒有用實際觀測校正。火燒雲變化很快，常常只有幾分鐘，出發前請再看即時影像。</p>
+  <h3>怎麼算的</h3><p>火燒雲是太陽貼近地平線時，紅光從下方照亮中高層的雲。丹霄看這幾件事：</p>
+  <ul><li><strong>雲幕：</strong>頭頂要有中高雲可以上色。太少只有漸層，太滿會變暗。</li><li><strong>光路：</strong>陽光來自遠方，所以也檢查太陽方向 120 和 280 公里外的雲。那裡被擋住，這裡就燒不起來。</li><li><strong>低雲：</strong>低雲太厚會遮住整片天空。</li><li><strong>霧霾：</strong>空氣中的微粒越多，顏色越淡越灰，最多扣四成。長條看的是整層大氣的混濁程度，沙塵和海鹽也算在內；PM2.5 是地面附近的濃度，單位是 μg/m³。</li><li><strong>雨後放晴：</strong>日出或日落前 12 小時下過雨、當時已經停，而且低雲不厚，會加一點分。</li></ul>
+  <p>下雨和能見度差會再扣分。霧霾預報的格點約 45 公里，看得出大範圍的霾，看不出單一地點的差別；抓不到霧霾資料時，會照其他條件計算，不顯示霧霾長條。</p><p>機率是推估值，還沒有用實際觀測校正。火燒雲變化很快，常常只有幾分鐘，出發前請再看即時影像。</p>
   <p>內建地點的座標是約略值。收藏和自訂地點只存在這台裝置。使用「我的位置」時，座標會取到約 1 公里，再傳給氣象服務查詢。</p>
-  <p>氣象資料：<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>（CC BY 4.0）。地名查詢：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap 貢獻者</a></p>
+  <p>氣象資料：<a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>（CC BY 4.0），霧霾預報來自 CAMS。地名查詢：<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap 貢獻者</a></p>
+  <h3>版本</h3><p>v1.1（2027/01/01）：加入霧霾和雨後放晴。</p>
   <button class="btn" id="reload">重新讀取預報</button></main>
 </section>
 </div>
@@ -141,37 +142,42 @@ function azimuth(lat,ev){const n=(Date.now()+288e5-Date.UTC(new Date().getUTCFul
 // 從某地往某方向走 km 公里,取到 0.25 度,讓相近的地點共用
 const far=(s,ev,km)=>{const a=azimuth(s.lat,ev)*rad,r=x=>Math.round(x*4)/4;return r(s.lat+km/111*Math.cos(a))+','+r(s.lon+km/111*Math.sin(a)/Math.cos(s.lat*rad))};
 const KM=[120,280],EV=['am','pm'];
-function score(low,mid,high,path,rain,vis){
+// 霧霾:aod 是整層大氣的混濁程度;能見度和霾取扣分較重的一項,避免重複扣
+const HZ=a=>a<.2?'輕微':a<.4?'中等':a<.7?'偏重':'嚴重';
+function score(low,mid,high,path,rain,vis,aod=null,pm=null,wet=0){
   const big=Math.max(mid,high),T=Math.min(100,big+.35*Math.min(mid,high)),canvas=ss(T,8,45)*(1-.55*ss(T,82,100));
   const blk=path.reduce((a,c)=>a+Math.max(c[0],.8*c[1],.35*c[2])/path.length,0);
-  const p=95*canvas*(1-.85*ss(low,30,85))*(1-.9*ss(blk,25,85))*(1-.7*ss(rain,.1,1))*(1-.35*(1-ss(vis,5,16)));
-  return{p:Math.round(p),T:Math.round(T),low:Math.round(low),blk:Math.round(blk),rain:+rain.toFixed(1),vis:Math.round(vis)};
+  // 雨後放晴:日出日落前 12 小時下過雨、當下已停、低雲不厚也沒有重霾,加分最多 15%
+  const clr=wet>=1&&rain<.1&&T>=20&&low<50&&!(aod>=.4);
+  const p=(1+(clr?.15*ss(wet,.5,5):0))*95*canvas*(1-.85*ss(low,30,85))*(1-.9*ss(blk,25,85))*(1-.7*ss(rain,.1,1))*(1-Math.max(.35*(1-ss(vis,5,16)),aod==null?0:.4*ss(aod,.2,.9)));
+  return{p:Math.min(95,Math.round(p)),clr,wet:+wet.toFixed(1),T:Math.round(T),low:Math.round(low),blk:Math.round(blk),rain:+rain.toFixed(1),vis:Math.round(vis),aod:aod==null?null:+aod.toFixed(2),pm:pm==null?null:Math.round(pm)};
 }
 const at=(a,x,d=0)=>{const i=Math.floor(x),u=a?.[i]??d,v=a?.[i+1]??u;return u+(v-u)*(x-i)};
-function digest(s,j,G){
-  const H=j.hourly;
-  return{key:s.lat+','+s.lon,at:Date.now(),days:j.daily.time.map((d,i)=>{const o={d};
+function digest(s,j,G,Q){
+  const H=j.hourly,q=(k,x)=>{const a=Q?.hourly?.[k];return a?.[Math.floor(x)]==null?null:at(a,x)};
+  return{v:2,key:s.lat+','+s.lon,at:Date.now(),days:j.daily.time.map((d,i)=>{const o={d};
     for(const ev of EV){const t=j.daily[ev==='am'?'sunrise':'sunset'][i],x=i*24+num(t),c=h=>['low','mid','high'].map(k=>at(h['cloud_cover_'+k],x));
-      o[ev]={t,...score(...c(H),KM.map(k=>c(G[far(s,ev,k)])),at(H.precipitation,x),at(H.visibility,x,24000)/1000)}}
+      o[ev]={t,...score(...c(H),KM.map(k=>c(G[far(s,ev,k)])),at(H.precipitation,x),at(H.visibility,x,24000)/1000,q('aerosol_optical_depth',x),q('pm2_5',x),H.precipitation.slice(Math.max(0,Math.floor(x)-11),Math.floor(x)+1).reduce((a,b)=>a+(b||0),0))}}
     return o})};
 }
 const CL='cloud_cover_low,cloud_cover_mid,cloud_cover_high';
 const api=(pts,v)=>`https://api.open-meteo.com/v1/forecast?latitude=${pts.map(p=>p[0])}&longitude=${pts.map(p=>p[1])}&hourly=${v}&timezone=Asia%2FTaipei&forecast_days=5`;
+const air=pts=>`https://air-quality-api.open-meteo.com/v1/air-quality?latitude=${pts.map(p=>p[0])}&longitude=${pts.map(p=>p[1])}&hourly=aerosol_optical_depth,pm2_5&timezone=Asia%2FTaipei&forecast_days=5`;
 async function get(u){const c=new AbortController(),t=setTimeout(()=>c.abort(),15000);try{const r=await fetch(u,{signal:c.signal});if(!r.ok)throw Error(r.status);const j=await r.json();return Array.isArray(j)?j:[j]}finally{clearTimeout(t)}}
 const okFor=s=>{const d=data[s.id],t=tw().slice(0,10);return d&&d.key===s.lat+','+s.lon&&d.days.some(x=>x.d===t)?d:null};
 function sample(s){ // 示範資料:數字是編的
   let r=[...s.id].reduce((a,c)=>(a*31+c.charCodeAt())>>>0,11);const q=()=>(r=(r*1664525+1013904223)>>>0)/2**32,t0=Date.parse(tw().slice(0,10));
-  return{key:s.lat+','+s.lon,at:0,demo:1,days:[0,1,2,3,4].map(i=>{const d=new Date(t0+i*864e5).toISOString().slice(0,10),e=()=>score(q()*55,q()*80,q()*95,[[q()*60,q()*50,40],[q()*50,q()*40,30]],0,18);return{d,am:{t:d+'T06:39',...e()},pm:{t:d+'T17:20',...e()}}})};
+  return{key:s.lat+','+s.lon,at:0,demo:1,days:[0,1,2,3,4].map(i=>{const d=new Date(t0+i*864e5).toISOString().slice(0,10),e=()=>score(q()*55,q()*80,q()*95,[[q()*60,q()*50,40],[q()*50,q()*40,30]],0,18,q()*.9,q()*60);return{d,am:{t:d+'T06:39',...e()},pm:{t:d+'T17:20',...e()}}})};
 }
 async function load(force){
-  const need=spots().filter(s=>{const d=okFor(s);return force===true||!d||d.demo||Date.now()-d.at>36e5});
+  const need=spots().filter(s=>{const d=okFor(s);return force===true||!d||d.v!==2||d.demo||Date.now()-d.at>36e5});
   if(!need.length||busy)return draw();
   clearTimeout(retry);busy=true;draw();
   try{
     const g=[...new Set(need.flatMap(s=>EV.flatMap(e=>KM.map(k=>far(s,e,k)))))];
-    const[A,B]=await Promise.all([get(api(need.map(s=>[s.lat,s.lon]),CL+',precipitation,visibility&daily=sunrise,sunset')),get(api(g.map(k=>k.split(',')),CL))]);
+    const[A,B,Q]=await Promise.all([get(api(need.map(s=>[s.lat,s.lon]),CL+',precipitation,visibility&daily=sunrise,sunset')),get(api(g.map(k=>k.split(',')),CL)),get(air(need.map(s=>[s.lat,s.lon]))).catch(()=>[])]); // 抓不到霧霾資料時照原本方式算
     const G=Object.fromEntries(g.map((k,i)=>[k,B[i].hourly]));
-    need.forEach((s,i)=>data[s.id]=digest(s,A[i],G));fail=false;store.set('data',data);
+    need.forEach((s,i)=>data[s.id]=digest(s,A[i],G,Q[i]));fail=false;store.set('data',data);
   }catch{fail=true;if(demo)need.forEach(s=>{if(!okFor(s))data[s.id]=sample(s)});else retry=setTimeout(load,10000)}
   busy=false;pick();draw();if(!$('list').hidden)rows();
 }
@@ -185,6 +191,8 @@ const shift=(t,m)=>{const n=Math.round(num(t)*60)+m;return String(Math.floor(n/6
 const DIR=['北','北北東','東北','東北東','東','東南東','東南','南南東','南','南南西','西南','西南西','西','西北西','西北','北北西'];
 function verdict(c,ev){
   const side=ev==='am'?'東':'西';
+  if(c.p>=25&&c.aod>=.4)return c.p>=45?'有機會燒，但霾會讓顏色偏淡':'霾偏重，顏色可能偏淡';
+  if(c.clr&&c.p>=45)return'雨後放晴，特別值得等';
   if(c.p>=70)return'天空很可能燒起來，早點就位';
   if(c.p>=45)return'有機會燒，值得碰碰運氣';
   if(c.rain>=.5)return'可能下雨，機會不大';
@@ -206,8 +214,8 @@ function draw(){
   $('face').textContent=`面向${DIR[Math.round(az/22.5)%16]} ${Math.round(az)}°`;
   $('say').textContent=verdict(c,ev);
   const open=100-c.blk,G='#ffb36b',M='#c98aa0',row=(n,v,t,ok)=>`<div class="f"><span>${n}</span><i><i style="width:${v}%;--c:${ok?G:M}"></i></i><span>${t}</span></div>`;
-  $('fs').innerHTML=row('雲幕',c.T,c.T<20?'太少':c.T>90?'太滿':c.T<35?'偏少':'剛好',c.T>=35&&c.T<=90)+row('光路',open,open>=65?'暢通':open>=40?'部分遮擋':'被擋住',open>=65)+row('低雲',c.low,c.low<=35?'很少':c.low<=60?'偏多':'太厚',c.low<=35);
-  $('wx').textContent=`能見度約 ${c.vis} km，${c.rain>=.1?`雨 ${c.rain} mm`:'無雨'}`;
+  $('fs').innerHTML=row('雲幕',c.T,c.T<20?'太少':c.T>90?'太滿':c.T<35?'偏少':'剛好',c.T>=35&&c.T<=90)+row('光路',open,open>=65?'暢通':open>=40?'部分遮擋':'被擋住',open>=65)+row('低雲',c.low,c.low<=35?'很少':c.low<=60?'偏多':'太厚',c.low<=35)+(c.aod==null?'':row('霧霾',Math.min(100,c.aod*100),HZ(c.aod),c.aod<.4));
+  $('wx').textContent=`能見度約 ${c.vis} km，${c.rain>=.1?`雨 ${c.rain} mm`:c.clr?`雨停了（前 12 小時 ${c.wet} mm）`:'無雨'}${c.pm==null?'':`，PM2.5 ${c.pm}`}`;
   const cell=(x,e)=>`<button data-d="${esc(x.d)}" data-e="${e}" class="${x[e].p>=45?'hot':''} ${isPast(x[e])?'past':''}" aria-pressed="${x.d===sel[0]&&e===ev}" aria-label="${md(x.d)} ${e==='am'?'朝霞':'晚霞'} ${x[e].p}%">${x[e].p}%</button>`,T=tw().slice(0,10);
   $('grid').innerHTML='<span></span>'+d.days.map(x=>`<span>${x.d===T?'今天':md(x.d)+' '+wd(x.d)}</span>`).join('')+'<span>朝</span>'+d.days.map(x=>cell(x,'am')).join('')+'<span>晚</span>'+d.days.map(x=>cell(x,'pm')).join('');
   paint(c,ev);
@@ -222,7 +230,7 @@ const fbm=(x,y)=>.5*vn(x,y)+.26*vn(x*2.1+9,y*2.1)+.15*vn(x*4.3,y*4.3+5)+.09*vn(x
 const mix=(a,b,t)=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t];
 let last='';
 function paint(c,ev){
-  const el=$('sky'),W=220,H=Math.max(90,Math.round(W*(el.clientHeight||300)/(el.clientWidth||400))),key=[W,H,c.p,c.T,c.low,ev,cur].join();
+  const el=$('sky'),W=220,H=Math.max(90,Math.round(W*(el.clientHeight||300)/(el.clientWidth||400))),key=[W,H,c.p,c.T,c.low,c.aod,ev,cur].join();
   if(key===last)return;last=key;el.width=W;el.height=H;
   const g=el.getContext('2d'),im=g.createImageData(W,H),D=im.data,hy=Math.round(H*.75),b=clamp(c.p/80),cov=c.T/100,lo=c.low/100,sx=ev==='pm'?.66:.36,sd=(cur.length*7+cur.charCodeAt(1))%40+(ev==='am'?17:0);
   const zen=mix([66,72,120],[58,40,98],b),hor=mix([226,170,150],[255,176,92],b),buf=[];
@@ -246,6 +254,7 @@ function paint(c,ev){
     else{const t=(y-hy)/(H-hy),yy=clamp(Math.round(hy-1-(y-hy)*2.1),0,hy-1),xx=clamp(Math.round(x+Math.sin(y*1.9+x*.05)*t*5),0,W-1);k=mix(buf[yy*W+xx],[42,20,48],.28+t*.5)}
     const o=(y*W+x)*4;D[o]=k[0];D[o+1]=k[1];D[o+2]=k[2];D[o+3]=255;
   }
+  const hz=.6*ss(c.aod??0,.2,.9);if(hz)for(let y=0;y<H;y++)for(let x=0,f=hz*(.55+.45*Math.min(1,y/hy));x<W;x++){const i=(y*W+x)*4;D[i]+=(206-D[i])*f;D[i+1]+=(176-D[i+1])*f;D[i+2]+=(160-D[i+2])*f} // 霾:天空褪色
   g.putImageData(im,0,0);
 }
 
